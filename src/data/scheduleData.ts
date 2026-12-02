@@ -1,4 +1,4 @@
-export type ShiftCode = 'v' | 'd' | 'y' | 'n' | 'o';
+export type ShiftCode = 'v' | 'd' | 'y' | 'o';
 
 export type MonthHalfPhase = 'enter' | 'exit';
 
@@ -17,8 +17,7 @@ export interface MonthWorkConfig {
   workStart: number; // 1..31 (0 = весь месяц отдых)
   workEnd: number;   // 1..31
   road: RoadPlacement;
-  dayShiftsCount?: number; // optional exact count of day shifts ('y'); undefined = auto half
-  cascadeAfter: boolean;   // if true, subsequent months rebuild from this month's ending phase
+  cascadeAfter: boolean; // if true, subsequent months rebuild from this month's ending phase
 }
 
 export interface MonthConfigsMap {
@@ -27,10 +26,10 @@ export interface MonthConfigsMap {
 }
 
 export const ROAD_PLACEMENT_OPTIONS: { value: RoadPlacement; label: string; shortLabel: string }[] = [
-  { value: 'none', label: 'Без дня дороги (только Я и Н)', shortLabel: 'Без дороги' },
-  { value: 'end', label: 'Дорога в последний день (выезд)', shortLabel: 'Дорога в конце' },
-  { value: 'start', label: 'Дорога в первый день (заезд)', shortLabel: 'Дорога в начале' },
-  { value: 'both', label: 'Дорога в первый и последний день', shortLabel: 'Начало и конец' },
+  { value: 'none', label: 'Без дня в пути (только рабочие смены)', shortLabel: 'Без дороги' },
+  { value: 'end', label: 'День в пути в конце (выезд)', shortLabel: 'В пути в конце' },
+  { value: 'start', label: 'День в пути в начале (заезд)', shortLabel: 'В пути в начале' },
+  { value: 'both', label: 'День в пути в начале и в конце', shortLabel: 'В начале и конце' },
 ];
 
 export const DEFAULT_PEREVAKHTOVKI: PerevakhtovkaRange[] = [
@@ -96,8 +95,7 @@ export interface RotationBlock {
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD
   days: number;
-  dayShifts: number;
-  nightShifts: number;
+  workShifts: number;
   roadDays: number;
   hours: number;
 }
@@ -178,44 +176,35 @@ export const DOW_FULL = [
   'Воскресенье',
 ] as const;
 
-export const SHIFT_ORDER: ShiftCode[] = ['y', 'n', 'd', 'v', 'o'];
+export const SHIFT_ORDER: ShiftCode[] = ['y', 'd', 'v', 'o'];
 
 export const SHIFT_TYPES: Record<ShiftCode, ShiftMeta> = {
-  v: {
-    code: 'v',
-    shortCode: 'В',
-    label: 'Выходной / отдыхающая вахта',
-    shortLabel: 'Выходной',
-    desc: 'Нерабочий день, межвахтовый отдых',
-    hours: 0,
-    isWork: false,
+  y: {
+    code: 'y',
+    shortCode: 'Р',
+    label: 'Рабочая смена',
+    shortLabel: 'Смена',
+    desc: 'Рабочая смена на вахте (11 часов)',
+    hours: 11,
+    isWork: true,
   },
   d: {
     code: 'd',
     shortCode: 'Д',
-    label: 'Дорога',
-    shortLabel: 'Дорога',
-    desc: 'Время в пути на вахту или с вахты',
+    label: 'День в пути',
+    shortLabel: 'В пути',
+    desc: 'Дорога на вахту или с вахты (8 часов при включённом учёте)',
     hours: 8,
     isWork: true,
   },
-  y: {
-    code: 'y',
-    shortCode: 'Я',
-    label: 'Дневная смена',
-    shortLabel: 'Дневная',
-    desc: 'Работа в дневное время',
-    hours: 11,
-    isWork: true,
-  },
-  n: {
-    code: 'n',
-    shortCode: 'Н',
-    label: 'Ночная смена',
-    shortLabel: 'Ночная',
-    desc: 'Работа в ночное время',
-    hours: 11,
-    isWork: true,
+  v: {
+    code: 'v',
+    shortCode: 'В',
+    label: 'Выходной',
+    shortLabel: 'Выходной',
+    desc: 'Нерабочий день, отдыхающая вахта',
+    hours: 0,
+    isWork: false,
   },
   o: {
     code: 'o',
@@ -228,78 +217,102 @@ export const SHIFT_TYPES: Record<ShiftCode, ShiftMeta> = {
   },
 };
 
-// Эталонный график 2027 года (для Носар А.И.)
+/**
+ * Normalizes any shift code (including legacy 'n' from older localStorage overrides) into the unified 4-code model.
+ */
+export function normalizeShiftCode(raw: string | undefined): ShiftCode {
+  if (raw === 'y' || raw === 'n') return 'y';
+  if (raw === 'd') return 'd';
+  if (raw === 'o') return 'o';
+  return 'v';
+}
+
+export function normalizeOverridesMap(raw: Record<string, string>): DayOverrideMap {
+  const result: DayOverrideMap = {};
+  for (const [iso, code] of Object.entries(raw)) {
+    result[iso] = normalizeShiftCode(code);
+  }
+  return result;
+}
+
+export function getShiftHours(code: ShiftCode, includeRoadHours = true): number {
+  if (code === 'y') return 11;
+  if (code === 'd') return includeRoadHours ? 8 : 0;
+  return 0;
+}
+
+// Эталонный график 2027 года (для Носар А.И.) — объединённые рабочие смены
 export const TEMPLATE_2027: Record<number, Record<number, ShiftCode>> = {
   0: {
     1: 'v', 2: 'v', 3: 'v', 4: 'v', 5: 'v', 6: 'v', 7: 'v', 8: 'v', 9: 'v', 10: 'v',
     11: 'v', 12: 'v', 13: 'v', 14: 'v', 15: 'v', 16: 'd', 17: 'y', 18: 'y', 19: 'y',
-    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'n', 25: 'n', 26: 'n', 27: 'n', 28: 'n',
-    29: 'n', 30: 'n', 31: 'n',
+    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'y', 25: 'y', 26: 'y', 27: 'y', 28: 'y',
+    29: 'y', 30: 'y', 31: 'y',
   },
   1: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'n', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'd', 16: 'v', 17: 'v', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'd', 16: 'v', 17: 'v', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
   },
   2: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'n', 16: 'n', 17: 'd', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'y', 16: 'y', 17: 'd', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v', 31: 'v',
   },
   3: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'n', 16: 'n', 17: 'd', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'y', 16: 'y', 17: 'd', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v',
   },
   4: {
     1: 'v', 2: 'v', 3: 'v', 4: 'v', 5: 'v', 6: 'v', 7: 'v', 8: 'v', 9: 'v', 10: 'v',
     11: 'v', 12: 'v', 13: 'v', 14: 'v', 15: 'v', 16: 'd', 17: 'y', 18: 'y', 19: 'y',
-    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'n', 25: 'n', 26: 'n', 27: 'n', 28: 'n',
-    29: 'n', 30: 'n', 31: 'n',
+    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'y', 25: 'y', 26: 'y', 27: 'y', 28: 'y',
+    29: 'y', 30: 'y', 31: 'y',
   },
   5: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'n', 16: 'n', 17: 'd', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'y', 16: 'y', 17: 'd', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v',
   },
   6: {
     1: 'v', 2: 'v', 3: 'v', 4: 'v', 5: 'v', 6: 'v', 7: 'v', 8: 'v', 9: 'v', 10: 'v',
     11: 'v', 12: 'v', 13: 'v', 14: 'v', 15: 'v', 16: 'd', 17: 'y', 18: 'y', 19: 'y',
-    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'n', 25: 'n', 26: 'n', 27: 'n', 28: 'n',
-    29: 'n', 30: 'n', 31: 'n',
+    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'y', 25: 'y', 26: 'y', 27: 'y', 28: 'y',
+    29: 'y', 30: 'y', 31: 'y',
   },
   7: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'n', 16: 'n', 17: 'd', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'y', 16: 'y', 17: 'd', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v', 31: 'v',
   },
   8: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'v', 16: 'v', 17: 'v', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'v', 16: 'v', 17: 'v', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v',
   },
   9: {
     1: 'v', 2: 'v', 3: 'v', 4: 'v', 5: 'v', 6: 'v', 7: 'v', 8: 'v', 9: 'v', 10: 'v',
     11: 'v', 12: 'v', 13: 'v', 14: 'v', 15: 'v', 16: 'd', 17: 'y', 18: 'y', 19: 'y',
-    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'n', 25: 'n', 26: 'n', 27: 'n', 28: 'n',
-    29: 'n', 30: 'n', 31: 'n',
+    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'y', 25: 'y', 26: 'y', 27: 'y', 28: 'y',
+    29: 'y', 30: 'y', 31: 'y',
   },
   10: {
-    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'n', 10: 'n',
-    11: 'n', 12: 'n', 13: 'n', 14: 'n', 15: 'n', 16: 'n', 17: 'd', 18: 'v', 19: 'v',
+    1: 'y', 2: 'y', 3: 'y', 4: 'y', 5: 'y', 6: 'y', 7: 'y', 8: 'y', 9: 'y', 10: 'y',
+    11: 'y', 12: 'y', 13: 'y', 14: 'y', 15: 'y', 16: 'y', 17: 'd', 18: 'v', 19: 'v',
     20: 'v', 21: 'v', 22: 'v', 23: 'v', 24: 'v', 25: 'v', 26: 'v', 27: 'v', 28: 'v',
     29: 'v', 30: 'v',
   },
   11: {
     1: 'v', 2: 'v', 3: 'v', 4: 'v', 5: 'v', 6: 'v', 7: 'v', 8: 'v', 9: 'v', 10: 'v',
     11: 'v', 12: 'v', 13: 'v', 14: 'v', 15: 'v', 16: 'd', 17: 'y', 18: 'y', 19: 'y',
-    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'n', 25: 'n', 26: 'n', 27: 'n', 28: 'n',
-    29: 'n', 30: 'n', 31: 'n',
+    20: 'y', 21: 'y', 22: 'y', 23: 'y', 24: 'y', 25: 'y', 26: 'y', 27: 'y', 28: 'y',
+    29: 'y', 30: 'y', 31: 'y',
   },
 };
 
@@ -370,38 +383,20 @@ function addDaysIso(iso: string, delta: number): string {
 
 /**
  * Generates shift codes for a contiguous work sequence of length `totalDays`.
+ * All working days are unified as 'y' (Рабочая смена), with optional 'd' (День в пути) at start/end.
  */
-export function buildWorkSequence(
-  totalDays: number,
-  road: RoadPlacement,
-  customDayShiftsCount?: number
-): ShiftCode[] {
+export function buildWorkSequence(totalDays: number, road: RoadPlacement): ShiftCode[] {
   if (totalDays <= 0) return [];
   const seq: ShiftCode[] = new Array(totalDays).fill('y');
 
   const hasStartRoad = (road === 'start' || road === 'both') && totalDays >= 1;
   const hasEndRoad = (road === 'end' || road === 'both') && totalDays >= (hasStartRoad ? 2 : 1);
 
-  let innerStart = 0;
-  let innerEnd = totalDays - 1;
-
   if (hasStartRoad) {
     seq[0] = 'd';
-    innerStart = 1;
   }
   if (hasEndRoad) {
     seq[totalDays - 1] = 'd';
-    innerEnd = totalDays - 2;
-  }
-
-  const innerCount = Math.max(0, innerEnd - innerStart + 1);
-  const dayCount =
-    customDayShiftsCount !== undefined
-      ? Math.max(0, Math.min(innerCount, customDayShiftsCount))
-      : Math.ceil(innerCount / 2);
-
-  for (let i = 0; i < innerCount; i++) {
-    seq[innerStart + i] = i < dayCount ? 'y' : 'n';
   }
 
   return seq;
@@ -427,7 +422,7 @@ export function buildMonthDaysFromConfig(
 
   const start = Math.max(1, Math.min(daysInMonth, config.workStart));
   const end = Math.max(start, Math.min(daysInMonth, config.workEnd));
-  const seq = buildWorkSequence(end - start + 1, config.road, config.dayShiftsCount);
+  const seq = buildWorkSequence(end - start + 1, config.road);
 
   for (let i = 0; i < seq.length; i++) {
     res[start + i] = seq[i];
@@ -450,34 +445,19 @@ function buildStandardMonthDays(
 
   if (phase === 'enter') {
     const start = isFeb ? 15 : 16;
-    const totalWork = daysInMonth - start + 1;
-    const inner = totalWork - 1; // minus start road
-    const dayShifts = isFeb ? Math.floor(inner / 2) : 7;
     return buildMonthDaysFromConfig(year, monthIndex, {
       workStart: start,
       workEnd: daysInMonth,
       road: 'start',
-      dayShiftsCount: dayShifts,
       cascadeAfter: false,
     });
   }
 
   // phase === 'exit'
-  if (isFeb) {
-    return buildMonthDaysFromConfig(year, monthIndex, {
-      workStart: 1,
-      workEnd: 15,
-      road: 'end',
-      dayShiftsCount: 7,
-      cascadeAfter: false,
-    });
-  }
-
   return buildMonthDaysFromConfig(year, monthIndex, {
     workStart: 1,
-    workEnd: 17,
+    workEnd: isFeb ? 15 : 17,
     road: 'end',
-    dayShiftsCount: 8,
     cascadeAfter: false,
   });
 }
@@ -500,14 +480,12 @@ function inferMonthConfig(
   const daysInMonth = getDaysInMonth(year, monthIndex);
   let firstWork = 0;
   let lastWork = 0;
-  let dayShifts = 0;
 
   for (let d = 1; d <= daysInMonth; d++) {
     const c = days[d];
-    if (c === 'y' || c === 'n' || c === 'd') {
+    if (c === 'y' || c === 'd') {
       if (firstWork === 0) firstWork = d;
       lastWork = d;
-      if (c === 'y') dayShifts++;
     }
   }
 
@@ -534,7 +512,6 @@ function inferMonthConfig(
       workStart: firstWork,
       workEnd: lastWork,
       road,
-      dayShiftsCount: dayShifts,
       cascadeAfter: false,
     },
     rangeLabel: `${firstWork}–${lastWork}`,
@@ -545,9 +522,9 @@ function inferMonthConfig(
  * Computes the complete continuous 2027–2030 base schedule:
  * - 2027 follows TEMPLATE_2027 (unless overridden by a custom month config or перевахтовка)
  * - 2028–2030 continue seamlessly from Dec 2027 with automatic February handling
- * - Date-range перевахтовки paint exact shift spans (even across month boundaries!)
- *   and automatically rebuild every following month's phase!
- * - Per-month work day configs let the user fine-tune any month (e.g. February) directly.
+ * - Date-range перевахтовки paint exact shift spans (even across month boundaries)
+ *   and automatically rebuild every following month's phase
+ * - Per-month work day configs let the user fine-tune any month directly
  */
 export function buildMultiYearBaseSchedule(
   perevakhtovki: PerevakhtovkaRange[] = DEFAULT_PEREVAKHTOVKI,
@@ -560,7 +537,6 @@ export function buildMultiYearBaseSchedule(
     2030: {},
   };
 
-  // Pre-build a date lookup for all перевахтовки
   const pvDayMap: Record<string, { code: ShiftCode; pv: PerevakhtovkaRange }> = {};
   const pvAffectedMonths = new Set<string>();
   const pvEndingInMonth: Record<string, PerevakhtovkaRange> = {};
@@ -599,7 +575,6 @@ export function buildMultiYearBaseSchedule(
       let badgeText: string | null = null;
 
       if (hasPvInMonth) {
-        // Fill month with rest, then paint exact перевахтовка days
         for (let d = 1; d <= daysInMonth; d++) {
           const iso = toIsoDate(year, m, d);
           days[d] = pvDayMap[iso]?.code ?? 'v';
@@ -607,11 +582,9 @@ export function buildMultiYearBaseSchedule(
         source = 'perevakhtovka';
         hasPerevakhtovka = true;
 
-        // Determine range label for badge
         const { rangeLabel } = inferMonthConfig(year, m, days);
         badgeText = `Перевахтовка ${rangeLabel}`;
 
-        // Rebuild next month phase if a перевахтовка ends in this month
         const endingPv = pvEndingInMonth[ymKey];
         if (endingPv) {
           const endDay = parseIsoDate(endingPv.endDate).day;
@@ -622,7 +595,6 @@ export function buildMultiYearBaseSchedule(
               : 'enter'
             : naturalNext;
         } else {
-          // Перевахтовка continues into next month
           nextExpectedPhase = 'exit';
         }
       } else if (customConfig) {
@@ -656,9 +628,7 @@ export function buildMultiYearBaseSchedule(
         if (m === 11) {
           const lastDayCode = days[daysInMonth];
           nextExpectedPhase =
-            lastDayCode === 'y' || lastDayCode === 'n' || lastDayCode === 'd'
-              ? 'exit'
-              : 'enter';
+            lastDayCode === 'y' || lastDayCode === 'd' ? 'exit' : 'enter';
         }
       } else {
         days = buildStandardMonthDays(year, m, nextExpectedPhase);
@@ -666,13 +636,10 @@ export function buildMultiYearBaseSchedule(
         nextExpectedPhase = nextExpectedPhase === 'enter' ? 'exit' : 'enter';
       }
 
-      // If user edited Dec 2027 manually, reflect its ending phase into Jan 2028
       if (year === 2027 && m === 11 && (customConfig || hasPvInMonth)) {
         const lastDayCode = days[daysInMonth];
         nextExpectedPhase =
-          lastDayCode === 'y' || lastDayCode === 'n' || lastDayCode === 'd'
-            ? 'exit'
-            : 'enter';
+          lastDayCode === 'y' || lastDayCode === 'd' ? 'exit' : 'enter';
       }
 
       const { config: inferredConfig, rangeLabel } = inferMonthConfig(year, m, days);
@@ -751,7 +718,7 @@ export function getEffectiveShift(
 ): ShiftCode {
   const iso = toIsoDate(year, monthIndex, day);
   if (overrides[iso]) {
-    return overrides[iso];
+    return normalizeShiftCode(overrides[iso]);
   }
   return getBaseShift(year, monthIndex, day, vacations, precomputedBase);
 }
@@ -777,9 +744,10 @@ export function getYearStats(
   year: number,
   vacations: VacationRange[],
   overrides: DayOverrideMap,
-  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>
+  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours = true
 ): YearStats {
-  const counts: Record<ShiftCode, number> = { v: 0, d: 0, y: 0, n: 0, o: 0 };
+  const counts: Record<ShiftCode, number> = { v: 0, d: 0, y: 0, o: 0 };
   let totalHours = 0;
   let workDays = 0;
   let totalDays = 0;
@@ -789,8 +757,8 @@ export function getYearStats(
     for (let d = 1; d <= daysCount; d++) {
       const code = getEffectiveShift(year, m, d, vacations, overrides, precomputedBase);
       counts[code]++;
-      totalHours += SHIFT_TYPES[code].hours;
-      if (SHIFT_TYPES[code].isWork) workDays++;
+      totalHours += getShiftHours(code, includeRoadHours);
+      if (code === 'y' || (includeRoadHours && code === 'd')) workDays++;
       totalDays++;
     }
   }
@@ -802,12 +770,13 @@ export function getMonthlyBreakdown(
   year: number,
   vacations: VacationRange[],
   overrides: DayOverrideMap,
-  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>
+  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours = true
 ): MonthStats[] {
   const result: MonthStats[] = [];
 
   for (let m = 0; m < 12; m++) {
-    const counts: Record<ShiftCode, number> = { v: 0, d: 0, y: 0, n: 0, o: 0 };
+    const counts: Record<ShiftCode, number> = { v: 0, d: 0, y: 0, o: 0 };
     let totalHours = 0;
     let workDays = 0;
     const daysInMonth = getDaysInMonth(year, m);
@@ -815,8 +784,8 @@ export function getMonthlyBreakdown(
     for (let d = 1; d <= daysInMonth; d++) {
       const code = getEffectiveShift(year, m, d, vacations, overrides, precomputedBase);
       counts[code]++;
-      totalHours += SHIFT_TYPES[code].hours;
-      if (SHIFT_TYPES[code].isWork) workDays++;
+      totalHours += getShiftHours(code, includeRoadHours);
+      if (code === 'y' || (includeRoadHours && code === 'd')) workDays++;
     }
 
     result.push({
@@ -842,7 +811,8 @@ export function getYearRotationBlocks(
   year: number,
   vacations: VacationRange[],
   overrides: DayOverrideMap,
-  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>
+  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours = true
 ): RotationBlock[] {
   const blocks: RotationBlock[] = [];
   let current: RotationBlock | null = null;
@@ -871,8 +841,7 @@ export function getYearRotationBlocks(
           startDate: iso,
           endDate: iso,
           days: 0,
-          dayShifts: 0,
-          nightShifts: 0,
+          workShifts: 0,
           roadDays: 0,
           hours: 0,
         };
@@ -880,10 +849,9 @@ export function getYearRotationBlocks(
 
       current.endDate = iso;
       current.days += 1;
-      if (code === 'y') current.dayShifts += 1;
-      if (code === 'n') current.nightShifts += 1;
+      if (code === 'y') current.workShifts += 1;
       if (code === 'd') current.roadDays += 1;
-      current.hours += SHIFT_TYPES[code].hours;
+      current.hours += getShiftHours(code, includeRoadHours);
     }
   }
 
@@ -906,7 +874,8 @@ export function getDayBlockContext(
   day: number,
   vacations: VacationRange[],
   overrides: DayOverrideMap,
-  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>
+  precomputedBase: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours = true
 ): DayBlockContext {
   const targetCode = getEffectiveShift(year, monthIndex, day, vacations, overrides, precomputedBase);
   const category = shiftToCategory(targetCode);
@@ -938,7 +907,7 @@ export function getDayBlockContext(
   for (let i = 0; i < totalDaysInBlock; i++) {
     const cur = addDaysUtc(start.year, start.month, start.day, i);
     const code = getEffectiveShift(cur.year, cur.month, cur.day, vacations, overrides, precomputedBase);
-    blockHours += SHIFT_TYPES[code].hours;
+    blockHours += getShiftHours(code, includeRoadHours);
   }
 
   return {

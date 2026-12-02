@@ -5,9 +5,9 @@ import {
   MonthWorkConfig,
   ROAD_PLACEMENT_OPTIONS,
   RoadPlacement,
-  SHIFT_TYPES,
   buildMonthDaysFromConfig,
   getDaysInMonth,
+  getShiftHours,
 } from '../data/scheduleData';
 
 interface MonthConfigModalProps {
@@ -16,6 +16,7 @@ interface MonthConfigModalProps {
   initialConfig: MonthWorkConfig;
   isCustom: boolean;
   hasPerevakhtovka: boolean;
+  includeRoadHours: boolean;
   onSave: (config: MonthWorkConfig) => void;
   onReset: () => void;
   onClose: () => void;
@@ -27,6 +28,7 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
   initialConfig,
   isCustom,
   hasPerevakhtovka,
+  includeRoadHours,
   onSave,
   onReset,
   onClose,
@@ -37,13 +39,11 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
     initialConfig.workStart > 0 ? initialConfig.workStart : 1
   );
   const [workEnd, setWorkEnd] = useState(
-    initialConfig.workEnd > 0 ? Math.min(daysInMonth, initialConfig.workEnd) : Math.min(15, daysInMonth)
+    initialConfig.workEnd > 0
+      ? Math.min(daysInMonth, initialConfig.workEnd)
+      : Math.min(15, daysInMonth)
   );
   const [road, setRoad] = useState<RoadPlacement>(initialConfig.road);
-  const [useAutoSplit, setUseAutoSplit] = useState(initialConfig.dayShiftsCount === undefined);
-  const [dayShiftsCount, setDayShiftsCount] = useState<number>(
-    initialConfig.dayShiftsCount ?? 7
-  );
   const [cascadeAfter, setCascadeAfter] = useState<boolean>(initialConfig.cascadeAfter);
 
   useEffect(() => {
@@ -69,40 +69,28 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
       workStart: safeStart,
       workEnd: safeEnd,
       road,
-      dayShiftsCount: useAutoSplit ? undefined : dayShiftsCount,
       cascadeAfter,
     };
-  }, [isAllRest, workStart, workEnd, daysInMonth, road, useAutoSplit, dayShiftsCount, cascadeAfter]);
+  }, [isAllRest, workStart, workEnd, daysInMonth, road, cascadeAfter]);
 
   const previewStats = useMemo(() => {
     const days = buildMonthDaysFromConfig(year, monthIndex, draftConfig);
     let y = 0;
-    let n = 0;
     let d = 0;
     let v = 0;
     let hours = 0;
     for (let i = 1; i <= daysInMonth; i++) {
       const code = days[i];
       if (code === 'y') y++;
-      else if (code === 'n') n++;
       else if (code === 'd') d++;
       else v++;
-      hours += SHIFT_TYPES[code].hours;
+      hours += getShiftHours(code, includeRoadHours);
     }
-    return { y, n, d, v, hours };
-  }, [year, monthIndex, draftConfig, daysInMonth]);
-
-  const innerWorkDays = useMemo(() => {
-    if (isAllRest) return 0;
-    const total = Math.max(0, Math.min(daysInMonth, workEnd) - Math.max(1, workStart) + 1);
-    const roadCount =
-      road === 'both' ? Math.min(2, total) : road === 'none' ? 0 : Math.min(1, total);
-    return Math.max(0, total - roadCount);
-  }, [isAllRest, workStart, workEnd, daysInMonth, road]);
+    return { y, d, v, hours };
+  }, [year, monthIndex, draftConfig, daysInMonth, includeRoadHours]);
 
   const applyPreset = (preset: 'first_half' | 'second_half' | 'short_14') => {
     setIsAllRest(false);
-    setUseAutoSplit(true);
     if (preset === 'first_half') {
       const end = monthIndex === 1 ? 15 : 17;
       setWorkStart(1);
@@ -202,7 +190,7 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
               onChange={(e) => setIsAllRest(e.target.checked)}
               className="w-4 h-4 accent-[#00BCC5]"
             />
-            <span>Весь месяц — отдыхающая вахта (В)</span>
+            <span>Весь месяц — отдыхающая вахта</span>
           </label>
 
           {!isAllRest && (
@@ -259,7 +247,7 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
                   htmlFor="mc-road"
                   className="block text-xs font-medium text-[#8A8F98] mb-1.5"
                 >
-                  День дороги (Д, 8 ч)
+                  День в пути {includeRoadHours ? '(+8 ч)' : '(не учтён в часах)'}
                 </label>
                 <select
                   id="mc-road"
@@ -273,44 +261,6 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="flex items-center gap-2.5 text-xs text-[#C8CCD4] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={useAutoSplit}
-                    onChange={(e) => {
-                      setUseAutoSplit(e.target.checked);
-                      if (!e.target.checked) {
-                        setDayShiftsCount(Math.ceil(innerWorkDays / 2));
-                      }
-                    }}
-                    className="w-4 h-4 accent-[#00BCC5]"
-                  />
-                  <span>Делить дневные (Я) и ночные (Н) пополам автоматически</span>
-                </label>
-
-                {!useAutoSplit && (
-                  <div className="flex items-center justify-between gap-3 pl-6">
-                    <label htmlFor="mc-dayshifts" className="text-xs text-[#8A8F98]">
-                      Количество дневных смен (из {innerWorkDays}):
-                    </label>
-                    <input
-                      id="mc-dayshifts"
-                      type="number"
-                      min={0}
-                      max={innerWorkDays}
-                      value={Math.min(innerWorkDays, dayShiftsCount)}
-                      onChange={(e) =>
-                        setDayShiftsCount(
-                          Math.max(0, Math.min(innerWorkDays, Number(e.target.value) || 0))
-                        )
-                      }
-                      className="w-20 h-9 px-2.5 rounded-lg border border-[#2A2A30] bg-[#141416] font-mono tabular-nums text-sm text-[#F7F8F8] focus:outline-none focus:border-[#00BCC5]"
-                    />
-                  </div>
-                )}
               </div>
             </>
           )}
@@ -329,13 +279,15 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
 
           {/* Live breakdown preview */}
           <div className="p-3.5 rounded-xl bg-[#141416] border border-[#222226] flex items-center justify-between gap-2 text-xs">
-            <div className="font-mono tabular-nums space-x-2">
-              <span className="text-amber-300">Я: {previewStats.y}</span>
-              <span className="text-indigo-300">Н: {previewStats.n}</span>
-              <span className="text-orange-400">Д: {previewStats.d}</span>
-              <span className="text-emerald-400">В: {previewStats.v}</span>
+            <div className="font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1 text-[#8A8F98]">
+              <span className="text-[#E8FCFD]">Смен: {previewStats.y}</span>
+              <span className="inline-flex items-center gap-1 text-[#C8CCD4]">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                В пути: {previewStats.d}
+              </span>
+              <span>Вых: {previewStats.v}</span>
             </div>
-            <div className="font-mono tabular-nums font-bold text-[#00BCC5]">
+            <div className="font-mono tabular-nums font-bold text-[#00BCC5] shrink-0">
               {previewStats.hours} ч
             </div>
           </div>
@@ -349,7 +301,7 @@ export const MonthConfigModal: React.FC<MonthConfigModalProps> = ({
                 onReset();
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8A8F98] hover:text-rose-400 cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8A8F98] hover:text-rose-300 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Сбросить авто

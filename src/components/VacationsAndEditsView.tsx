@@ -15,6 +15,7 @@ import {
   countDaysInclusive,
   formatNumericDate,
   formatRuDate,
+  getShiftHours,
   getVacationWorkOverlapDays,
   pluralizeDays,
   toYearMonthKey,
@@ -28,6 +29,7 @@ interface VacationsAndEditsViewProps {
   baseSchedule: Record<number, Record<number, ComputedMonthPattern>>;
   overrides: DayOverrideMap;
   notes: DayNotesMap;
+  includeRoadHours: boolean;
   onAddVacation: (vac: Omit<VacationRange, 'id'>) => void;
   onDeleteVacation: (id: string) => void;
   onResetVacations: () => void;
@@ -50,6 +52,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
   baseSchedule,
   overrides,
   notes,
+  includeRoadHours,
   onAddVacation,
   onDeleteVacation,
   onResetVacations,
@@ -63,7 +66,6 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
   onDeleteNote,
   onJumpToDate,
 }) => {
-  // Perevakhtovka date-range form
   const defaultPvYear = year >= 2028 ? year : 2028;
   const [pvTitle, setPvTitle] = useState('');
   const [pvStart, setPvStart] = useState(`${defaultPvYear}-09-01`);
@@ -72,7 +74,6 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
   const [pvInvert, setPvInvert] = useState(false);
   const [pvError, setPvError] = useState<string | null>(null);
 
-  // Vacation form
   const [vacTitle, setVacTitle] = useState('');
   const [vacStart, setVacStart] = useState(`${defaultPvYear}-09-15`);
   const [vacEnd, setVacEnd] = useState(`${defaultPvYear}-10-08`);
@@ -93,15 +94,15 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
     if (total <= 0 || total > 45) return null;
     const seq = buildWorkSequence(total, pvRoad);
     let y = 0;
-    let n = 0;
     let d = 0;
+    let hours = 0;
     for (const c of seq) {
       if (c === 'y') y++;
-      else if (c === 'n') n++;
       else if (c === 'd') d++;
+      hours += getShiftHours(c, includeRoadHours);
     }
-    return { total, y, n, d, hours: y * 11 + n * 11 + d * 8 };
-  }, [pvStart, pvEnd, pvRoad]);
+    return { total, y, d, hours };
+  }, [pvStart, pvEnd, pvRoad, includeRoadHours]);
 
   const handlePvSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,7 +126,9 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
     }
 
     onAddPerevakhtovka({
-      title: pvTitle.trim() || `Перевахтовка ${formatNumericDate(pvStart).slice(0, 5)}–${formatNumericDate(pvEnd).slice(0, 5)}`,
+      title:
+        pvTitle.trim() ||
+        `Перевахтовка ${formatNumericDate(pvStart).slice(0, 5)}–${formatNumericDate(pvEnd).slice(0, 5)}`,
       startDate: pvStart,
       endDate: pvEnd,
       road: pvRoad,
@@ -223,7 +226,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
 
             <div className="lg:col-span-4">
               <label htmlFor="pv-road" className="block text-xs font-medium text-[#8A8F98] mb-1.5">
-                Дорога (Д, 8 ч)
+                День в пути {includeRoadHours ? '(+8 ч)' : '(без учёта часов)'}
               </label>
               <select
                 id="pv-road"
@@ -273,16 +276,23 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
           {pvPreview && (
             <div className="text-xs font-mono tabular-nums text-[#8A8F98] flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>
-                Длительность: <strong className="text-[#F7F8F8]">{pvPreview.total} {pluralizeDays(pvPreview.total)}</strong>
+                Длительность:{' '}
+                <strong className="text-[#F7F8F8]">
+                  {pvPreview.total} {pluralizeDays(pvPreview.total)}
+                </strong>
               </span>
-              <span className="text-amber-300">Я: {pvPreview.y}</span>
-              <span className="text-indigo-300">Н: {pvPreview.n}</span>
-              {pvPreview.d > 0 && <span className="text-orange-400">Д: {pvPreview.d}</span>}
+              <span className="text-[#E8FCFD]">Смен: {pvPreview.y}</span>
+              {pvPreview.d > 0 && (
+                <span className="inline-flex items-center gap-1 text-[#C8CCD4]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                  В пути: {pvPreview.d}
+                </span>
+              )}
               <span className="text-[#00BCC5]">{pvPreview.hours} ч</span>
             </div>
           )}
 
-          {pvError && <p className="text-xs font-medium text-rose-400">{pvError}</p>}
+          {pvError && <p className="text-xs font-medium text-rose-300">{pvError}</p>}
         </form>
 
         {sortedPvs.length === 0 ? (
@@ -320,7 +330,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
                       type="button"
                       onClick={() => onDeletePerevakhtovka(pv.id)}
                       aria-label={`Удалить ${pv.title}`}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#8A8F98] hover:text-rose-400 hover:bg-rose-950/50 transition-colors cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#8A8F98] hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -332,7 +342,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
         )}
       </section>
 
-      {/* 2. Per-month work days configurator (ideal for short February and any month) */}
+      {/* 2. Per-month work days configurator */}
       <section className="bg-[#0E0E0F] rounded-xl border border-[#222226] overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-[#222226] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
@@ -344,14 +354,14 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
             </div>
             <p className="text-xs text-[#8A8F98] mt-1">
               Нажмите на любой месяц (например, короткий Февраль), чтобы задать точные рабочие
-              числа, день дороги и число дневных смен.
+              числа и день в пути.
             </p>
           </div>
           {customMonthsCount > 0 && (
             <button
               type="button"
               onClick={onResetAllMonthConfigs}
-              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-medium rounded-lg border border-[#2A2A30] bg-[#141416] text-[#C8CCD4] hover:text-rose-400 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-medium rounded-lg border border-[#2A2A30] bg-[#141416] text-[#C8CCD4] hover:text-rose-300 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Сбросить ручные месяцы ({customMonthsCount})
@@ -483,7 +493,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
             </div>
           </div>
 
-          {vacError && <p className="mt-2.5 text-xs font-medium text-rose-400">{vacError}</p>}
+          {vacError && <p className="mt-2.5 text-xs font-medium text-rose-300">{vacError}</p>}
         </form>
 
         {sortedVacations.length === 0 ? (
@@ -508,11 +518,11 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
                       </span>
                       <span>·</span>
                       {check.workOverlapDays === 0 ? (
-                        <span className="font-sans text-emerald-400">
+                        <span className="font-sans text-[#00BCC5]">
                           Полностью в отдыхающую вахту
                         </span>
                       ) : (
-                        <span className="font-sans text-amber-300">
+                        <span className="font-sans text-rose-300">
                           Пересекает рабочих дней: {check.workOverlapDays}
                         </span>
                       )}
@@ -530,7 +540,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
                       type="button"
                       onClick={() => onDeleteVacation(vac.id)}
                       aria-label={`Удалить ${vac.title}`}
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#8A8F98] hover:text-rose-400 hover:bg-rose-950/50 transition-colors cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#8A8F98] hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -558,7 +568,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
               <button
                 type="button"
                 onClick={onClearAllOverrides}
-                className="text-xs font-medium text-rose-400 hover:underline whitespace-nowrap cursor-pointer"
+                className="text-xs font-medium text-rose-300 hover:underline whitespace-nowrap cursor-pointer"
               >
                 Сбросить все
               </button>
@@ -571,29 +581,32 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-[#1D1D21] max-h-80 overflow-y-auto">
-              {overrideEntries.map(([iso, code]) => (
-                <div key={iso} className="px-4 py-3 flex items-center justify-between gap-3">
-                  <div>
+              {overrideEntries.map(([iso, code]) => {
+                const hours = getShiftHours(code, includeRoadHours);
+                return (
+                  <div key={iso} className="px-4 py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => onJumpToDate(iso)}
+                        className="text-sm font-medium text-[#F7F8F8] hover:text-[#00BCC5] cursor-pointer"
+                      >
+                        {formatRuDate(iso, true)}
+                      </button>
+                      <div className="text-xs text-[#8A8F98]">
+                        Заменено на: {SHIFT_TYPES[code].label} ({hours} ч)
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => onJumpToDate(iso)}
-                      className="text-sm font-medium text-[#F7F8F8] hover:text-[#00BCC5] cursor-pointer"
+                      onClick={() => onRemoveOverride(iso)}
+                      className="text-xs font-medium text-[#8A8F98] hover:text-rose-300 cursor-pointer whitespace-nowrap"
                     >
-                      {formatRuDate(iso, true)}
+                      Вернуть
                     </button>
-                    <div className="text-xs text-[#8A8F98]">
-                      Заменено на: {SHIFT_TYPES[code].label} ({SHIFT_TYPES[code].hours} ч)
-                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveOverride(iso)}
-                    className="text-xs font-medium text-[#8A8F98] hover:text-rose-400 cursor-pointer whitespace-nowrap"
-                  >
-                    Вернуть
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -630,7 +643,7 @@ export const VacationsAndEditsView: React.FC<VacationsAndEditsViewProps> = ({
                     type="button"
                     onClick={() => onDeleteNote(iso)}
                     aria-label="Удалить заметку"
-                    className="p-1.5 rounded-md text-[#8A8F98] hover:text-rose-400 cursor-pointer shrink-0"
+                    className="p-1.5 rounded-md text-[#8A8F98] hover:text-rose-300 cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

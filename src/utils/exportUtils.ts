@@ -9,6 +9,7 @@ import {
   getDaysInMonth,
   getEffectiveShift,
   getMonthlyBreakdown,
+  getShiftHours,
   toIsoDate,
 } from '../data/scheduleData';
 
@@ -36,10 +37,11 @@ export interface IcsExportOptions {
   overrides: DayOverrideMap;
   notes: DayNotesMap;
   baseSchedule: Record<number, Record<number, ComputedMonthPattern>>;
+  includeRoadHours: boolean;
 }
 
 export function buildIcsCalendar(options: IcsExportOptions): string {
-  const { year, includeTypes, vacations, overrides, notes, baseSchedule } = options;
+  const { year, includeTypes, vacations, overrides, notes, baseSchedule, includeRoadHours } = options;
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -58,12 +60,11 @@ export function buildIcsCalendar(options: IcsExportOptions): string {
       if (!includeTypes[code]) continue;
 
       const meta = SHIFT_TYPES[code];
+      const hours = getShiftHours(code, includeRoadHours);
       const iso = toIsoDate(year, m, d);
       const note = notes[iso]?.trim();
       const summary =
-        meta.hours > 0
-          ? `${meta.shortLabel} (${meta.hours} ч)`
-          : meta.shortLabel;
+        hours > 0 ? `${meta.shortLabel} (${hours} ч)` : meta.shortLabel;
       const descParts = [meta.desc, `График: ${OWNER_INFO.fullName}`];
       if (note) descParts.push(`Заметка: ${note}`);
 
@@ -89,39 +90,34 @@ export function buildMonthlyCsv(
   year: number,
   vacations: VacationRange[],
   overrides: DayOverrideMap,
-  baseSchedule: Record<number, Record<number, ComputedMonthPattern>>
+  baseSchedule: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours: boolean
 ): string {
-  const breakdown = getMonthlyBreakdown(year, vacations, overrides, baseSchedule);
+  const breakdown = getMonthlyBreakdown(year, vacations, overrides, baseSchedule, includeRoadHours);
   const header = [
     'Месяц',
-    'Дневные (11 ч)',
-    'Ночные (11 ч)',
-    'Дорога (8 ч)',
+    'Рабочие смены (11 ч)',
+    includeRoadHours ? 'В пути (8 ч)' : 'В пути (не учтено)',
     'Отпуск',
     'Выходные',
-    'Рабочих дней',
     'Всего часов',
   ];
 
   const rows = breakdown.map((m) => [
     `${m.monthName} ${year}`,
     String(m.counts.y),
-    String(m.counts.n),
     String(m.counts.d),
     String(m.counts.o),
     String(m.counts.v),
-    String(m.workDays),
     String(m.totalHours),
   ]);
 
   const totalRow = [
     `Итого за ${year}`,
     String(breakdown.reduce((acc, m) => acc + m.counts.y, 0)),
-    String(breakdown.reduce((acc, m) => acc + m.counts.n, 0)),
     String(breakdown.reduce((acc, m) => acc + m.counts.d, 0)),
     String(breakdown.reduce((acc, m) => acc + m.counts.o, 0)),
     String(breakdown.reduce((acc, m) => acc + m.counts.v, 0)),
-    String(breakdown.reduce((acc, m) => acc + m.workDays, 0)),
     String(breakdown.reduce((acc, m) => acc + m.totalHours, 0)),
   ];
 
@@ -133,7 +129,8 @@ export function buildDailyCsv(
   vacations: VacationRange[],
   overrides: DayOverrideMap,
   notes: DayNotesMap,
-  baseSchedule: Record<number, Record<number, ComputedMonthPattern>>
+  baseSchedule: Record<number, Record<number, ComputedMonthPattern>>,
+  includeRoadHours: boolean
 ): string {
   const header = ['Дата', 'Код', 'Тип дня', 'Часы', 'Заметка'];
   const rows: string[][] = [];
@@ -144,8 +141,9 @@ export function buildDailyCsv(
       const iso = toIsoDate(year, m, d);
       const code = getEffectiveShift(year, m, d, vacations, overrides, baseSchedule);
       const meta = SHIFT_TYPES[code];
+      const hours = getShiftHours(code, includeRoadHours);
       const note = (notes[iso] ?? '').replace(/;/g, ',').replace(/\r?\n/g, ' ');
-      rows.push([iso, meta.shortCode, meta.label, String(meta.hours), note]);
+      rows.push([iso, meta.shortCode, meta.label, String(hours), note]);
     }
   }
 

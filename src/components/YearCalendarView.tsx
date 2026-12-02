@@ -11,6 +11,7 @@ import {
   ShiftCode,
   getDayOfWeekIndex,
   getDaysInMonth,
+  getShiftHours,
   toIsoDate,
 } from '../data/scheduleData';
 import { SHIFT_STYLES } from '../data/shiftStyles';
@@ -21,6 +22,7 @@ interface YearCalendarViewProps {
   monthPatterns: Record<number, ComputedMonthPattern>;
   activeFilter: ShiftCode | 'all';
   showCellCodes: boolean;
+  includeRoadHours: boolean;
   selectedDate: string | null;
   highlightedMonth: number | null;
   overrides: DayOverrideMap;
@@ -35,6 +37,7 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
   monthPatterns,
   activeFilter,
   showCellCodes,
+  includeRoadHours,
   selectedDate,
   highlightedMonth,
   overrides,
@@ -83,11 +86,11 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
           const pattern = monthPatterns[monthIndex];
 
           let monthHours = 0;
-          let monthWorkDays = 0;
+          let monthShifts = 0;
           for (let d = 1; d <= daysCount; d++) {
             const code = monthSchedule[d];
-            monthHours += SHIFT_TYPES[code].hours;
-            if (SHIFT_TYPES[code].isWork) monthWorkDays++;
+            monthHours += getShiftHours(code, includeRoadHours);
+            if (code === 'y') monthShifts++;
           }
 
           const isFocusedMonth = highlightedMonth === monthIndex;
@@ -101,7 +104,7 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
                 isFocusedMonth
                   ? 'border-[#00BCC5] ring-1 ring-[#00BCC5]/40'
                   : hasAccentBorder
-                  ? 'border-[#00BCC5]/45'
+                  ? 'border-[#00BCC5]/40'
                   : 'border-[#222226] hover:border-[#2E2E34]'
               }`}
             >
@@ -118,7 +121,7 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-xs font-mono tabular-nums text-[#8A8F98] whitespace-nowrap">
-                    {monthHours} ч · {monthWorkDays} смен
+                    {monthHours} ч · {monthShifts} смен
                   </span>
                   <button
                     type="button"
@@ -137,7 +140,7 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
                   <div
                     key={dow}
                     className={`text-center text-[11px] font-medium py-1 ${
-                      idx >= 5 ? 'text-[#5C616B]' : 'text-[#8A8F98]'
+                      idx >= 5 ? 'text-[#555A64]' : 'text-[#8A8F98]'
                     }`}
                   >
                     {dow}
@@ -156,17 +159,26 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
                   const iso = toIsoDate(year, monthIndex, day);
                   const meta = SHIFT_TYPES[code];
                   const style = SHIFT_STYLES[code];
+                  const dayHours = getShiftHours(code, includeRoadHours);
                   const isDimmed = activeFilter !== 'all' && activeFilter !== code;
                   const isSelected = selectedDate === iso;
                   const hasOverride = Boolean(overrides[iso]);
                   const hasNote = Boolean(notes[iso]?.trim());
+                  const isRoadDay = code === 'd';
+
+                  const hoursNote =
+                    dayHours > 0
+                      ? ` (${dayHours} ч)`
+                      : isRoadDay
+                      ? ' (не учтено в часах)'
+                      : '';
 
                   return (
                     <button
                       key={iso}
                       type="button"
                       onClick={() => onSelectDay(iso)}
-                      title={`${day} ${monthName} ${year} · ${meta.label}${meta.hours ? ` (${meta.hours} ч)` : ''}${hasNote ? ` · ${notes[iso]}` : ''}`}
+                      title={`${day} ${monthName} ${year} · ${meta.label}${hoursNote}${hasNote ? ` · ${notes[iso]}` : ''}`}
                       className={`relative aspect-square min-h-[40px] sm:min-h-0 rounded-lg border flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BCC5] select-none cursor-pointer ${
                         style.cell
                       } ${
@@ -180,21 +192,36 @@ export const YearCalendarView: React.FC<YearCalendarViewProps> = ({
                       <span className="font-mono tabular-nums text-[13px] sm:text-[12px] leading-none font-semibold">
                         {day}
                       </span>
-                      {showCellCodes && (
-                        <span className="text-[9px] leading-none mt-0.5 opacity-80 font-medium">
-                          {meta.shortCode}
+
+                      {showCellCodes ? (
+                        <span className="inline-flex items-center gap-0.5 text-[9px] leading-none mt-1 opacity-80 font-medium">
+                          {isRoadDay && (
+                            <span
+                              className="w-1 h-1 rounded-full bg-amber-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{meta.shortCode}</span>
                         </span>
+                      ) : (
+                        isRoadDay && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )
                       )}
+
                       {(hasOverride || hasNote) && (
                         <span
-                          className="absolute top-0.5 right-0.5 flex items-center gap-0.5"
+                          className="absolute top-1 right-1 flex items-center gap-0.5"
                           aria-hidden="true"
                         >
                           {hasOverride && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#00BCC5]" />
+                            <span className="w-1 h-1 rounded-full bg-[#00BCC5]" />
                           )}
                           {hasNote && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#F7F8F8]" />
+                            <span className="w-1 h-1 rounded-full bg-[#F7F8F8]" />
                           )}
                         </span>
                       )}

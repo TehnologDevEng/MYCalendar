@@ -90,10 +90,10 @@ export const RotationsListView: React.FC<RotationsListViewProps> = ({
 
               const typeColor =
                 block.category === 'work'
-                  ? 'text-indigo-300'
+                  ? 'text-[#00BCC5]'
                   : block.category === 'vacation'
-                  ? 'text-rose-400'
-                  : 'text-emerald-400';
+                  ? 'text-rose-300'
+                  : 'text-[#8A8F98]';
 
               return (
                 <button
@@ -117,7 +117,8 @@ export const RotationsListView: React.FC<RotationsListViewProps> = ({
                     </div>
                     {block.category === 'work' && (
                       <div className="text-[11px] font-mono tabular-nums text-[#8A8F98] mt-0.5">
-                        Дн: {block.dayShifts} · Ноч: {block.nightShifts} · Дор: {block.roadDays}
+                        Смен: {block.workShifts}
+                        {block.roadDays > 0 ? ` · В пути: ${block.roadDays}` : ''}
                       </div>
                     )}
                   </div>
@@ -141,9 +142,8 @@ export const RotationsListView: React.FC<RotationsListViewProps> = ({
                   <th className="py-3 px-4">Период</th>
                   <th className="py-3 px-4">Даты</th>
                   <th className="py-3 px-4 text-right">Длительность</th>
-                  <th className="py-3 px-4 text-right">Дневные</th>
-                  <th className="py-3 px-4 text-right">Ночные</th>
-                  <th className="py-3 px-4 text-right">Дорога</th>
+                  <th className="py-3 px-4 text-right">Смены</th>
+                  <th className="py-3 px-4 text-right">В пути</th>
                   <th className="py-3 px-4 text-right">Часы</th>
                   <th className="py-3 px-4 text-right">Календарь</th>
                 </tr>
@@ -159,10 +159,10 @@ export const RotationsListView: React.FC<RotationsListViewProps> = ({
 
                   const typeColor =
                     block.category === 'work'
-                      ? 'text-indigo-300'
+                      ? 'text-[#00BCC5]'
                       : block.category === 'vacation'
-                      ? 'text-rose-400'
-                      : 'text-emerald-400';
+                      ? 'text-rose-300'
+                      : 'text-[#8A8F98]';
 
                   return (
                     <tr
@@ -181,11 +181,8 @@ export const RotationsListView: React.FC<RotationsListViewProps> = ({
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-[#F7F8F8] whitespace-nowrap">
                         {block.days} {pluralizeDays(block.days)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
-                        {block.dayShifts > 0 ? block.dayShifts : '—'}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
-                        {block.nightShifts > 0 ? block.nightShifts : '—'}
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#D2D6DC]">
+                        {block.workShifts > 0 ? block.workShifts : '—'}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                         {block.roadDays > 0 ? block.roadDays : '—'}

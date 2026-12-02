@@ -9,6 +9,7 @@ import {
   ShiftCode,
   formatRuDate,
   getDayOfWeekIndex,
+  getShiftHours,
   parseIsoDate,
   pluralizeDays,
   pluralizeHours,
@@ -22,6 +23,7 @@ interface DayDetailModalProps {
   isOverridden: boolean;
   blockContext: DayBlockContext;
   note: string;
+  includeRoadHours: boolean;
   onClose: () => void;
   onNavigateDay: (delta: number) => void;
   onSetOverride: (isoDate: string, code: ShiftCode) => void;
@@ -36,6 +38,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   isOverridden,
   blockContext,
   note,
+  includeRoadHours,
   onClose,
   onNavigateDay,
   onSetOverride,
@@ -60,6 +63,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const dowLabel = DOW_FULL[getDayOfWeekIndex(year, month, day)];
   const shiftMeta = SHIFT_TYPES[effectiveCode];
   const shiftStyle = SHIFT_STYLES[effectiveCode];
+  const dayHours = getShiftHours(effectiveCode, includeRoadHours);
 
   const blockTitle =
     blockContext.category === 'work'
@@ -105,7 +109,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
               {day} {MONTHS_GEN[month]} {year}
             </h3>
             <p className="text-xs text-[#8A8F98] mt-0.5">
-              {dowLabel} · код в табеле:{' '}
+              {dowLabel} · код:{' '}
               <span className="font-mono font-semibold text-[#F7F8F8]">{shiftMeta.shortCode}</span>
             </p>
           </div>
@@ -152,12 +156,22 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
           {/* Current shift summary */}
           <div className={`p-4 rounded-xl border ${shiftStyle.surface}`}>
             <div className="flex items-baseline justify-between gap-2">
-              <div className="text-base font-bold">{shiftMeta.label}</div>
+              <div className="text-base font-bold flex items-center gap-2">
+                {effectiveCode === 'd' && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{shiftMeta.label}</span>
+              </div>
               <div className="font-mono tabular-nums text-sm font-semibold whitespace-nowrap">
-                {shiftMeta.hours} {pluralizeHours(shiftMeta.hours)}
+                {effectiveCode === 'd' && !includeRoadHours
+                  ? '0 ч (дорога выкл.)'
+                  : `${dayHours} ${pluralizeHours(dayHours)}`}
               </div>
             </div>
-            <p className="text-xs opacity-85 mt-1">{shiftMeta.desc}</p>
+            <p className="text-xs opacity-80 mt-1">{shiftMeta.desc}</p>
           </div>
 
           {/* Continuous cycle context */}
@@ -203,7 +217,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-4 gap-2">
               {SHIFT_ORDER.map((code) => {
                 const m = SHIFT_TYPES[code];
                 const isSelected = effectiveCode === code;
@@ -219,16 +233,24 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                         onSetOverride(isoDate, code);
                       }
                     }}
-                    className={`min-h-[50px] py-2 px-1 rounded-lg border text-center transition-all active:scale-95 cursor-pointer ${
+                    className={`min-h-[52px] py-2 px-1.5 rounded-lg border text-center flex flex-col items-center justify-center transition-all active:scale-95 cursor-pointer ${
                       st.cell
                     } ${
                       isSelected
                         ? 'ring-2 ring-[#00BCC5] border-[#00BCC5] font-bold'
-                        : 'opacity-70 hover:opacity-100'
+                        : 'opacity-75 hover:opacity-100'
                     }`}
                   >
-                    <div className="font-mono text-xs font-bold leading-none">{m.shortCode}</div>
-                    <div className="text-[10px] mt-1 truncate">{m.shortLabel}</div>
+                    <div className="inline-flex items-center gap-1 font-mono text-xs font-bold leading-none">
+                      {code === 'd' && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{m.shortCode}</span>
+                    </div>
+                    <div className="text-[10px] mt-1 truncate max-w-full">{m.shortLabel}</div>
                   </button>
                 );
               })}

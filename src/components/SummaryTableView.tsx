@@ -16,6 +16,7 @@ interface SummaryTableViewProps {
   vacations: VacationRange[];
   overrides: DayOverrideMap;
   baseSchedule: Record<number, Record<number, ComputedMonthPattern>>;
+  includeRoadHours: boolean;
   onSelectYear: (y: ScheduleYear) => void;
   onDownloadMonthlyCsv: () => void;
 }
@@ -26,29 +27,29 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
   vacations,
   overrides,
   baseSchedule,
+  includeRoadHours,
   onSelectYear,
   onDownloadMonthlyCsv,
 }) => {
   const yearTotals = monthlyBreakdown.reduce(
     (acc, m) => ({
       y: acc.y + m.counts.y,
-      n: acc.n + m.counts.n,
       d: acc.d + m.counts.d,
       o: acc.o + m.counts.o,
       v: acc.v + m.counts.v,
       workDays: acc.workDays + m.workDays,
       totalHours: acc.totalHours + m.totalHours,
     }),
-    { y: 0, n: 0, d: 0, o: 0, v: 0, workDays: 0, totalHours: 0 }
+    { y: 0, d: 0, o: 0, v: 0, workDays: 0, totalHours: 0 }
   );
 
   const multiYearStats = YEARS.map((y) => ({
     year: y,
-    stats: getYearStats(y, vacations, overrides, baseSchedule),
+    stats: getYearStats(y, vacations, overrides, baseSchedule, includeRoadHours),
   }));
 
   const fourYearHours = multiYearStats.reduce((acc, item) => acc + item.stats.totalHours, 0);
-  const fourYearWorkDays = multiYearStats.reduce((acc, item) => acc + item.stats.workDays, 0);
+  const fourYearShifts = multiYearStats.reduce((acc, item) => acc + item.stats.counts.y, 0);
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -60,7 +61,9 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
               Помесячный баланс рабочего времени · {year}
             </h2>
             <p className="text-xs text-[#8A8F98] mt-0.5">
-              Дневные и ночные смены по 11 часов, дни в дороге по 8 часов
+              {includeRoadHours
+                ? 'Рабочие смены по 11 ч · дни в пути (по 8 ч) включены в часы'
+                : 'Рабочие смены по 11 ч · дни в пути не включены в подсчёт часов'}
             </p>
           </div>
           <button
@@ -81,14 +84,13 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                 <div className="text-sm font-semibold text-[#F7F8F8]">
                   {m.monthName}
                 </div>
-                <div className="text-xs font-mono tabular-nums text-[#8A8F98] mt-0.5 flex flex-wrap gap-x-2">
-                  <span className="text-amber-300">Я:{m.counts.y}</span>
-                  <span className="text-indigo-300">Н:{m.counts.n}</span>
-                  <span className="text-orange-400">Д:{m.counts.d}</span>
+                <div className="text-xs font-mono tabular-nums text-[#8A8F98] mt-0.5 flex flex-wrap gap-x-2.5">
+                  <span className="text-[#C8CCD4]">Смен: {m.counts.y}</span>
+                  {m.counts.d > 0 && <span>В пути: {m.counts.d}</span>}
                   {m.counts.o > 0 && (
-                    <span className="text-rose-400">О:{m.counts.o}</span>
+                    <span className="text-rose-300">Отпуск: {m.counts.o}</span>
                   )}
-                  <span className="text-emerald-400">В:{m.counts.v}</span>
+                  <span>Вых: {m.counts.v}</span>
                 </div>
               </div>
               <div className="text-right shrink-0">
@@ -96,7 +98,7 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                   {m.totalHours} ч
                 </div>
                 <div className="font-mono tabular-nums text-[11px] text-[#8A8F98]">
-                  {m.workDays} раб. дн.
+                  {m.counts.y} смен
                 </div>
               </div>
             </div>
@@ -105,8 +107,8 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
             <div>
               <div className="text-sm font-bold text-[#F7F8F8]">Итого за {year}</div>
               <div className="text-xs font-mono tabular-nums text-[#8A8F98] mt-0.5">
-                Я:{yearTotals.y} · Н:{yearTotals.n} · Д:{yearTotals.d}
-                {yearTotals.o > 0 ? ` · О:${yearTotals.o}` : ''} · В:{yearTotals.v}
+                Смен: {yearTotals.y} · В пути: {yearTotals.d}
+                {yearTotals.o > 0 ? ` · Отпуск: ${yearTotals.o}` : ''} · Вых: {yearTotals.v}
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -114,7 +116,7 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                 {yearTotals.totalHours} ч
               </div>
               <div className="font-mono tabular-nums text-[11px] text-[#8A8F98]">
-                {yearTotals.workDays} раб. дн.
+                {includeRoadHours ? 'с дорогой' : 'без дороги'}
               </div>
             </div>
           </div>
@@ -126,12 +128,12 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
             <thead>
               <tr className="border-b border-[#222226] text-xs font-medium text-[#8A8F98] bg-[#141416]">
                 <th className="py-3 px-4">Месяц</th>
-                <th className="py-3 px-4 text-right">Дневные (Я)</th>
-                <th className="py-3 px-4 text-right">Ночные (Н)</th>
-                <th className="py-3 px-4 text-right">Дорога (Д)</th>
-                <th className="py-3 px-4 text-right">Отпуск (О)</th>
-                <th className="py-3 px-4 text-right">Выходные (В)</th>
-                <th className="py-3 px-4 text-right">Раб. дней</th>
+                <th className="py-3 px-4 text-right">Рабочие смены</th>
+                <th className="py-3 px-4 text-right">
+                  В пути {includeRoadHours ? '(8 ч)' : '(0 ч)'}
+                </th>
+                <th className="py-3 px-4 text-right">Отпуск</th>
+                <th className="py-3 px-4 text-right">Выходные</th>
                 <th className="py-3 px-4 text-right">Часов</th>
               </tr>
             </thead>
@@ -144,23 +146,17 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                   <td className="py-2.5 px-4 font-medium text-[#F7F8F8] whitespace-nowrap">
                     {m.monthName}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-amber-300">
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#E6E8EE]">
                     {m.counts.y}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-indigo-300">
-                    {m.counts.n}
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
+                    {m.counts.d > 0 ? m.counts.d : '—'}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-orange-400">
-                    {m.counts.d}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-rose-400">
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-rose-300">
                     {m.counts.o > 0 ? m.counts.o : '—'}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-400">
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                     {m.counts.v}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#C8CCD4]">
-                    {m.workDays}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-[#F7F8F8]">
                     {m.totalHours}
@@ -171,23 +167,17 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
             <tfoot>
               <tr className="border-t border-[#2E2E34] bg-[#141416] text-sm font-semibold">
                 <td className="py-3 px-4 text-[#F7F8F8]">Итого за {year}</td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-300">
+                <td className="py-3 px-4 text-right font-mono tabular-nums text-[#F7F8F8]">
                   {yearTotals.y}
                 </td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-indigo-300">
-                  {yearTotals.n}
-                </td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-orange-400">
+                <td className="py-3 px-4 text-right font-mono tabular-nums text-[#C8CCD4]">
                   {yearTotals.d}
                 </td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-400">
-                  {yearTotals.o}
+                <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-300">
+                  {yearTotals.o > 0 ? yearTotals.o : '—'}
                 </td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-400">
+                <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                   {yearTotals.v}
-                </td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums text-[#F7F8F8]">
-                  {yearTotals.workDays}
                 </td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums text-[#00BCC5]">
                   {yearTotals.totalHours}
@@ -207,7 +197,7 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
           <p className="text-xs text-[#8A8F98] mt-0.5">
             Нажмите на год для переключения · Всего за 4 года:{' '}
             <span className="font-mono tabular-nums font-medium text-[#F7F8F8]">
-              {fourYearHours} ч ({fourYearWorkDays} раб. дней)
+              {fourYearHours} ч ({fourYearShifts} смен)
             </span>
           </p>
         </div>
@@ -235,8 +225,8 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                     </span>
                   </div>
                   <div className="text-xs font-mono tabular-nums text-[#8A8F98] mt-0.5">
-                    Я:{stats.counts.y} · Н:{stats.counts.n} · Д:{stats.counts.d}
-                    {stats.counts.o > 0 ? ` · О:${stats.counts.o}` : ''} · В:{stats.counts.v}
+                    Смен: {stats.counts.y} · В пути: {stats.counts.d}
+                    {stats.counts.o > 0 ? ` · Отпуск: ${stats.counts.o}` : ''} · Вых: {stats.counts.v}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -244,7 +234,7 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                     {stats.totalHours} ч
                   </div>
                   <div className="font-mono tabular-nums text-[11px] text-[#8A8F98]">
-                    {stats.workDays} смен
+                    {stats.counts.y} смен
                   </div>
                 </div>
               </button>
@@ -259,9 +249,8 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
               <tr className="border-b border-[#222226] text-xs font-medium text-[#8A8F98] bg-[#141416]">
                 <th className="py-3 px-4">Год</th>
                 <th className="py-3 px-4 text-right">Дней в году</th>
-                <th className="py-3 px-4 text-right">Дневные</th>
-                <th className="py-3 px-4 text-right">Ночные</th>
-                <th className="py-3 px-4 text-right">Дорога</th>
+                <th className="py-3 px-4 text-right">Рабочие смены</th>
+                <th className="py-3 px-4 text-right">В пути</th>
                 <th className="py-3 px-4 text-right">Отпуск</th>
                 <th className="py-3 px-4 text-right">Выходные</th>
                 <th className="py-3 px-4 text-right">Часов за год</th>
@@ -291,19 +280,16 @@ export const SummaryTableView: React.FC<SummaryTableViewProps> = ({
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                       {stats.totalDays}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#D2D6DC]">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#E6E8EE]">
                       {stats.counts.y}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#D2D6DC]">
-                      {stats.counts.n}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#D2D6DC]">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                       {stats.counts.d}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-400">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-300">
                       {stats.counts.o > 0 ? stats.counts.o : '—'}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#D2D6DC]">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#8A8F98]">
                       {stats.counts.v}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#00BCC5]">

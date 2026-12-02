@@ -8,6 +8,7 @@ import {
   SHIFT_TYPES,
   ShiftCode,
   VacationRange,
+  getShiftHours,
 } from '../data/scheduleData';
 import {
   buildDailyCsv,
@@ -22,6 +23,7 @@ interface ExportModalProps {
   overrides: DayOverrideMap;
   notes: DayNotesMap;
   baseSchedule: Record<number, Record<number, ComputedMonthPattern>>;
+  includeRoadHours: boolean;
   onClose: () => void;
 }
 
@@ -31,11 +33,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   overrides,
   notes,
   baseSchedule,
+  includeRoadHours,
   onClose,
 }) => {
   const [includeTypes, setIncludeTypes] = useState<Record<ShiftCode, boolean>>({
     y: true,
-    n: true,
     d: true,
     o: true,
     v: false,
@@ -64,6 +66,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       overrides,
       notes,
       baseSchedule,
+      includeRoadHours,
     });
     triggerFileDownload(
       ics,
@@ -73,7 +76,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleDownloadMonthlyCsv = () => {
-    const csv = buildMonthlyCsv(year, vacations, overrides, baseSchedule);
+    const csv = buildMonthlyCsv(year, vacations, overrides, baseSchedule, includeRoadHours);
     triggerFileDownload(
       csv,
       `vakhta_svodka_${year}.csv`,
@@ -82,7 +85,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleDownloadDailyCsv = () => {
-    const csv = buildDailyCsv(year, vacations, overrides, notes, baseSchedule);
+    const csv = buildDailyCsv(year, vacations, overrides, notes, baseSchedule, includeRoadHours);
     triggerFileDownload(
       csv,
       `vakhta_dnevnik_${year}.csv`,
@@ -149,6 +152,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="space-y-1.5 mb-3.5">
               {SHIFT_ORDER.map((code) => {
                 const meta = SHIFT_TYPES[code];
+                const hours = getShiftHours(code, includeRoadHours);
                 return (
                   <label
                     key={code}
@@ -164,7 +168,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       <span>{meta.label}</span>
                     </span>
                     <span className="font-mono text-xs text-[#8A8F98]">
-                      {meta.hours > 0 ? `${meta.hours} ч` : '0 ч'}
+                      {hours > 0 ? `${hours} ч` : '0 ч'}
                     </span>
                   </label>
                 );
